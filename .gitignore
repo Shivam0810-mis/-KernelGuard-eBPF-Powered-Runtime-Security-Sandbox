@@ -1,0 +1,16 @@
+
+# Python cache files
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Virtual environment
+.venv/
+
+# Generated package files
+*.egg-info/
+build/
+dist/
+
+# IDE files
+.vscode/
