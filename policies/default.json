@@ -1,0 +1,20 @@
+
+{
+    "target": {
+        "pid": null
+    },
+    "network": {
+        "default_action": "deny",
+        "allowlist": [
+            "127.0.0.1"
+        ]
+    },
+    "file": {
+        "default_action": "deny",
+        "allowlist": []
+    },
+    "logging": {
+        "level": "INFO",
+        "format": "json"
+    }
+}
