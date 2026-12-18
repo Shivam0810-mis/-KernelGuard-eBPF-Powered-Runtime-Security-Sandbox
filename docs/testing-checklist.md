@@ -1,6 +1,7 @@
 ﻿# KernelGuard - Repeatable Testing Checklist
 
 **Prepared on:** 16 December 2026
+**Updated on:** 17 December 2026
 
 ## 1. Purpose
 
@@ -85,10 +86,11 @@ To be completed after integration with the eBPF monitoring components in a verif
 
 | Test | Result | Notes |
 |---|---|---|
-| Process fixture | Passed previously | Benign child process execution verified |
-| Localhost network fixture | Passed previously | Local TCP communication verified |
-| Temporary file fixture | Passed previously | Write, read, and cleanup verified |
-| Combined fixture execution | Passed previously | All three fixtures executed |
+| Process fixture | Passed | Verified through Day 5 test harness |
+| Localhost network fixture | Passed | Verified through Day 5 test harness |
+| Temporary file fixture | Passed | Verified through Day 5 test harness |
+| Combined fixture execution | Passed | 3 out of 3 fixtures passed |
+| Test harness | Passed | JSON report generated successfully |
 | Actual eBPF event capture | Pending | Requires Linux integration testing |
 
 ## 9. Important Testing Note
@@ -96,3 +98,35 @@ To be completed after integration with the eBPF monitoring components in a verif
 Successful fixture execution only confirms that the test activities can be generated.
 
 It does not prove that KernelGuard detects, reports, or blocks those activities. Those capabilities must be verified through integration testing.
+
+## 10. Day 5 - Automated Test Harness
+
+Harness file: `tests/integration/test_harness.py`
+
+Run command:
+
+`python tests/integration/test_harness.py`
+
+The harness:
+- Executes all three benign activity fixtures.
+- Captures standard output and standard error.
+- Records process exit codes.
+- Checks expected output markers.
+- Records individual fixture pass/fail status.
+- Generates a structured JSON test report.
+
+Report location:
+
+`test-results/harness-results.json`
+
+Verified results on 17 December 2026:
+
+| Metric | Result |
+|---|---|
+| Total fixtures | 3 |
+| Passed | 3 |
+| Failed | 0 |
+| JSON report | Generated |
+| Actual eBPF event capture | Not connected |
+
+**Verification limitation:** The automated harness validates fixture execution only. It does not capture or verify actual eBPF kernel events. Actual event capture remains pending until the eBPF and Python controller pipeline is integrated and tested in a supported Linux environment.
