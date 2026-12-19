@@ -1,0 +1,34 @@
+
+import pytest
+from kernelguard.events import create_event
+
+
+def test_create_process_event():
+    event = create_event("process", 1234, {"command": "python"})
+    assert event.event_type == "process"
+    assert event.pid == 1234
+
+
+def test_create_network_event():
+    event = create_event("network", 1234, {"destination": "127.0.0.1"})
+    assert event.event_type == "network"
+
+
+def test_create_file_event():
+    event = create_event("file", 1234, {"path": "sample.txt"})
+    assert event.event_type == "file"
+
+
+def test_reject_invalid_event_type():
+    with pytest.raises(ValueError):
+        create_event("unknown", 1234, {})
+
+
+def test_reject_invalid_pid():
+    with pytest.raises(ValueError):
+        create_event("process", -1, {})
+
+
+def test_convert_event_to_json():
+    event = create_event("process", 1234, {"command": "python"})
+    assert '"pid": 1234' in event.to_json()
