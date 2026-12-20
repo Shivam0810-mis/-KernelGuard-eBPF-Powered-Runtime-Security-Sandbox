@@ -1,7 +1,7 @@
 
 import pytest
 from kernelguard.events import create_event
-
+from kernelguard.events import create_process_event
 
 def test_create_process_event():
     event = create_event("process", 1234, {"command": "python"})
@@ -32,3 +32,21 @@ def test_reject_invalid_pid():
 def test_convert_event_to_json():
     event = create_event("process", 1234, {"command": "python"})
     assert '"pid": 1234' in event.to_json()
+
+def test_create_process_event_with_command():
+    event = create_process_event(1234, "python app.py")
+
+    assert event.event_type == "process"
+    assert event.pid == 1234
+    assert event.details["command"] == "python app.py"
+    assert event.timestamp is not None
+
+
+def test_process_event_rejects_empty_command():
+    with pytest.raises(ValueError):
+        create_process_event(1234, "")
+
+
+def test_process_event_rejects_invalid_pid():
+    with pytest.raises(ValueError):
+        create_process_event(-1, "python app.py")
