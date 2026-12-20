@@ -37,3 +37,18 @@ def create_event(event_type, pid, details):
         timestamp=datetime.now(timezone.utc).isoformat(),
         details=details
     )
+
+def create_process_event(pid, command):
+    """Create a standardized process execution event."""
+
+    if not isinstance(command, str) or not command.strip():
+        raise ValueError("Command must be a non-empty string")
+
+    return create_event(
+        event_type="process",
+        pid=pid,
+        details={
+            "command": command
+        }
+    )
+
