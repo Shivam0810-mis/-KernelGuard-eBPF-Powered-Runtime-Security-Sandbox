@@ -1,5 +1,4 @@
-
-@'
+﻿
 # KernelGuard – System Architecture
 
 ## 1. Project Overview
@@ -148,4 +147,3 @@ reported as successfully implemented.
 Project: KernelGuard
 Domain: Systems Programming and Cybersecurity
 Architecture Owner: Member 3 – Integration and Documentation
-'@ | Set-Content -Encoding utf8 docs/architecture.md
