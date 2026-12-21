@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Load bpf/exec_events.c, exec a harmless command, and check the event."""
+import ctypes as ct
 import os
 import subprocess
 import sys
@@ -7,10 +8,36 @@ import time
 
 from bcc import BPF
 
-SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "exec_events.c")
+SRC_DIR = os.path.dirname(os.path.abspath(__file__))
+SRC = os.path.join(SRC_DIR, "exec_events.c")
+COMM_LEN = 16
+PATH_LEN = 256
+
+
+class EventHeader(ct.Structure):
+    _fields_ = [
+        ("ts_ns", ct.c_ulonglong),
+        ("pid", ct.c_uint),
+        ("ppid", ct.c_uint),
+        ("uid", ct.c_uint),
+        ("event_type", ct.c_uint),
+        ("comm", ct.c_char * COMM_LEN),
+    ]
+
+
+class ExecEvent(ct.Structure):
+    _fields_ = [
+        ("hdr", EventHeader),
+        ("filename", ct.c_char * PATH_LEN),
+    ]
+
+
+def cstr(raw):
+    return bytes(raw).split(b"\0", 1)[0].decode(errors="replace")
+
 
 try:
-    b = BPF(src_file=SRC)
+    b = BPF(src_file=SRC, cflags=[f"-I{SRC_DIR}"])
 except Exception as exc:
     print(f"[FAIL] could not load: {exc}")
     sys.exit(1)
@@ -19,7 +46,7 @@ seen = []
 
 
 def handle(cpu, data, size):
-    seen.append(b["events"].event(data))
+    seen.append(ct.cast(data, ct.POINTER(ExecEvent)).contents)
 
 
 b["events"].open_perf_buffer(handle)
@@ -31,12 +58,13 @@ deadline = time.time() + 2
 while time.time() < deadline:
     b.perf_buffer_poll(timeout=100)
 
-match = [e for e in seen if e.pid == proc.pid]
+match = [e for e in seen if e.hdr.pid == proc.pid]
 if not match:
     print(f"[FAIL] no event for pid {proc.pid}; saw {len(seen)} other events")
     sys.exit(1)
 
 e = match[0]
-print(f"[ OK ] pid={e.pid} ppid={e.ppid} uid={e.uid} type={e.event_type} "
-      f"comm={e.comm.decode()} file={e.filename.decode()}")
+h = e.hdr
+print(f"[ OK ] pid={h.pid} ppid={h.ppid} uid={h.uid} type={h.event_type} "
+      f"comm={cstr(h.comm)} file={cstr(e.filename)}")
 sys.exit(0)
