@@ -51,4 +51,14 @@ def create_process_event(pid, command):
             "command": command
         }
     )
+def create_network_event(pid, destination):
+    """Create a standardized network connection event."""
 
+    if not isinstance(destination, str) or not destination.strip():
+        raise ValueError("Destination must be a non-empty string")
+
+    return create_event(
+        event_type="network",
+        pid=pid,
+        details={"destination": destination}
+    )

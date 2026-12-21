@@ -2,6 +2,7 @@
 import pytest
 from kernelguard.events import create_event
 from kernelguard.events import create_process_event
+from kernelguard.events import create_network_event
 
 def test_create_process_event():
     event = create_event("process", 1234, {"command": "python"})
@@ -50,3 +51,20 @@ def test_process_event_rejects_empty_command():
 def test_process_event_rejects_invalid_pid():
     with pytest.raises(ValueError):
         create_process_event(-1, "python app.py")
+def test_create_network_event_with_destination():
+    event = create_network_event(1234, "127.0.0.1")
+
+    assert event.event_type == "network"
+    assert event.pid == 1234
+    assert event.details["destination"] == "127.0.0.1"
+    assert event.timestamp is not None
+
+
+def test_network_event_rejects_empty_destination():
+    with pytest.raises(ValueError):
+        create_network_event(1234, "")
+
+
+def test_network_event_rejects_invalid_pid():
+    with pytest.raises(ValueError):
+        create_network_event(-1, "127.0.0.1")
