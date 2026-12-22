@@ -62,3 +62,14 @@ def create_network_event(pid, destination):
         pid=pid,
         details={"destination": destination}
     )
+def create_file_event(pid, path):
+    """Create a standardized file activity event."""
+
+    if not isinstance(path, str) or not path.strip():
+        raise ValueError("File path must be a non-empty string")
+
+    return create_event(
+        event_type="file",
+        pid=pid,
+        details={"path": path}
+    )
