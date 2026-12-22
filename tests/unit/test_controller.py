@@ -41,3 +41,30 @@ def test_controller_launches_and_stops_target():
     controller.stop()
 
     assert controller.process.poll() is not None
+
+def test_controller_does_not_stop_unrelated_process():
+    """Stopping an existing-process target must not stop another process."""
+    import subprocess
+    import sys
+    import time
+
+    unrelated_process = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(30)"]
+    )
+
+    try:
+        controller = KernelGuardController(target_pid=os.getpid())
+
+        assert controller.start() is True
+        assert unrelated_process.poll() is None
+
+        controller.stop()
+
+        # Controller must not terminate a process it did not launch.
+        assert unrelated_process.poll() is None
+        assert controller.is_target_running() is True
+
+    finally:
+        if unrelated_process.poll() is None:
+            unrelated_process.terminate()
+            unrelated_process.wait(timeout=5)
