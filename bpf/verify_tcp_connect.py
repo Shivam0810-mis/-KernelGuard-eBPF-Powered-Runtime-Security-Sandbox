@@ -1,0 +1,74 @@
+#!/usr/bin/env python3
+"""Load bpf/tcp_connect.c, open a TCP socket, and check the connect event."""
+import ctypes as ct
+import os
+import socket
+import sys
+import time
+
+from bcc import BPF
+
+SRC_DIR = os.path.dirname(os.path.abspath(__file__))
+SRC = os.path.join(SRC_DIR, "tcp_connect.c")
+COMM_LEN = 16
+
+
+class EventHeader(ct.Structure):
+    _fields_ = [
+        ("ts_ns", ct.c_ulonglong),
+        ("pid", ct.c_uint),
+        ("ppid", ct.c_uint),
+        ("uid", ct.c_uint),
+        ("event_type", ct.c_uint),
+        ("comm", ct.c_char * COMM_LEN),
+    ]
+
+
+class ConnectEvent(ct.Structure):
+    _fields_ = [
+        ("hdr", EventHeader),
+        ("family", ct.c_uint),
+        ("dport", ct.c_uint),
+        ("daddr", ct.c_uint),
+    ]
+
+
+try:
+    b = BPF(src_file=SRC, cflags=[f"-I{SRC_DIR}"])
+except Exception as exc:
+    print(f"[FAIL] could not load: {exc}")
+    sys.exit(1)
+
+seen = []
+
+
+def handle(cpu, data, size):
+    seen.append(ct.cast(data, ct.POINTER(ConnectEvent)).contents)
+
+
+b.attach_kprobe(event="tcp_v4_connect", fn_name="trace_tcp_connect")
+b["connect_events"].open_perf_buffer(handle)
+
+s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+try:
+    s.connect(("127.0.0.1", 9))
+except OSError:
+    pass
+finally:
+    s.close()
+
+deadline = time.time() + 2
+while time.time() < deadline:
+    b.perf_buffer_poll(timeout=100)
+
+match = [e for e in seen if e.hdr.pid == os.getpid()]
+if not match:
+    print(f"[FAIL] no connect event for pid {os.getpid()}; saw {len(seen)} events")
+    sys.exit(1)
+
+e = match[0]
+h = e.hdr
+ip = ".".join(str((e.daddr >> (8 * i)) & 0xff) for i in range(4))
+print(f"[ OK ] pid={h.pid} type={h.event_type} family={e.family} "
+      f"dst={ip}:{socket.ntohs(e.dport)}")
+sys.exit(0)
