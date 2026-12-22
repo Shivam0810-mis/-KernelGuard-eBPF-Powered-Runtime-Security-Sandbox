@@ -22,4 +22,11 @@ struct kg_exec_event {
     char filename[PATH_LEN];
 };
 
+struct kg_connect_event {
+    struct kg_event_header hdr;
+    unsigned int family;
+    unsigned int dport;
+    unsigned int daddr;
+};
+
 #endif
