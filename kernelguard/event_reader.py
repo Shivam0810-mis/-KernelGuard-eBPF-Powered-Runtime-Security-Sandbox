@@ -2,7 +2,7 @@
 import json
 
 from kernelguard.events import create_event
-
+from kernelguard.events import KernelEvent
 
 class EventReader:
     """Parse raw kernel event data into KernelEvent objects."""
@@ -32,3 +32,26 @@ class EventReader:
             raise ValueError("Events must be provided as a list")
 
         return [self.parse_event(event) for event in raw_events]
+def filter_events_by_pid(events, target_pid):
+    """Return only events belonging to the target PID."""
+
+    if (
+        isinstance(target_pid, bool)
+        or not isinstance(target_pid, int)
+        or target_pid <= 0
+    ):
+        raise ValueError("Target PID must be a positive integer")
+
+    if not isinstance(events, list):
+        raise TypeError("Events must be provided as a list")
+
+    filtered_events = []
+
+    for event in events:
+        if not isinstance(event, KernelEvent):
+            raise TypeError("Each item must be a KernelEvent")
+
+        if event.pid == target_pid:
+            filtered_events.append(event)
+
+    return filtered_events
