@@ -5,7 +5,7 @@ import pytest
 from kernelguard.event_reader import EventReader
 from kernelguard.events import create_event
 from kernelguard.event_reader import filter_events_by_pid
-
+from kernelguard.event_reader import EventReader
 
 def test_parse_dictionary_event():
     reader = EventReader()
@@ -54,7 +54,7 @@ def test_parse_batch():
 
 
 def test_reject_non_list_batch():
-    with pytest.raises(ValueError):
+    with pytest.raises(TypeError):
         EventReader().parse_batch({})
 def test_filter_events_by_pid():
     events = [
@@ -89,3 +89,48 @@ def test_filter_events_rejects_invalid_pid():
 def test_filter_events_rejects_non_list():
     with pytest.raises(TypeError):
         filter_events_by_pid("invalid", 1001)
+def test_validate_valid_event():
+    reader = EventReader()
+    event = {
+        "event_type": "process",
+        "pid": 1234,
+        "details": {"command": "python"}
+    }
+
+    assert reader.validate_event(event) is True
+
+
+def test_validate_event_rejects_invalid_type():
+    reader = EventReader()
+    event = {
+        "event_type": "unknown",
+        "pid": 1234,
+        "details": {}
+    }
+
+    with pytest.raises(ValueError):
+        reader.validate_event(event)
+
+
+def test_validate_event_rejects_invalid_details():
+    reader = EventReader()
+    event = {
+        "event_type": "network",
+        "pid": 1234,
+        "details": "invalid"
+    }
+
+    with pytest.raises(ValueError):
+        reader.validate_event(event)
+
+
+def test_validate_event_rejects_invalid_pid():
+    reader = EventReader()
+    event = {
+        "event_type": "file",
+        "pid": -1,
+        "details": {}
+    }
+
+    with pytest.raises(ValueError):
+        reader.validate_event(event)
