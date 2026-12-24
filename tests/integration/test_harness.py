@@ -7,6 +7,7 @@ This harness does not claim to capture actual eBPF kernel events.
 import json
 import subprocess
 import sys
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -15,6 +16,20 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 EXAMPLES_DIR = PROJECT_ROOT / "examples"
 RESULTS_DIR = PROJECT_ROOT / "test-results"
 REPORT_FILE = RESULTS_DIR / "harness-results.json"
+
+def redact_sensitive_paths(text):
+    """Hide the local user profile path from saved test evidence."""
+    user_home = str(Path.home())
+
+    if user_home:
+        text = re.sub(
+            re.escape(user_home),
+            "<USER_HOME>",
+            text,
+            flags=re.IGNORECASE,
+        )
+
+    return text
 
 FIXTURES = [
     {
@@ -87,8 +102,8 @@ def run_fixture(fixture):
         )
 
         result["return_code"] = process.returncode
-        result["stdout"] = process.stdout
-        result["stderr"] = process.stderr
+        result["stdout"] = redact_sensitive_paths(process.stdout)
+        result["stderr"] = redact_sensitive_paths(process.stderr)
 
         combined_output = process.stdout + process.stderr
 
@@ -105,7 +120,7 @@ def run_fixture(fixture):
         result["error"] = "Fixture execution timed out after 20 seconds"
 
     except OSError as error:
-        result["error"] = str(error)
+        result["error"] = redact_sensitive_paths(str(error))
 
     result["finished_at"] = datetime.now(timezone.utc).isoformat()
     return result

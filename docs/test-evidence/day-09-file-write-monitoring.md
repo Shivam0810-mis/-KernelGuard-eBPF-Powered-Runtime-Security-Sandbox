@@ -81,3 +81,26 @@ The tests were executed on Windows and must not be represented as Linux eBPF run
 Day 9's controlled file-write fixture and available integration tests passed successfully. Actual eBPF file-write event detection remains pending until the kernel monitoring and userspace event collection pipeline is integrated and verified in a compatible Linux environment.
 
 No claim of actual eBPF file-event capture is made by this evidence.
+
+## Final Revalidation – 24 December 2026
+
+The controlled file-write fixture and integration workflow were revalidated.
+
+| Test | Latest Result |
+|---|---|
+| Controller unit tests | PASS – 5/5 |
+| Complete pytest suite | PASS – 7/7 |
+| Integration harness | PASS – 3/3 |
+| File-write fixture | PASS |
+| Temporary file content verification | PASS |
+| Temporary directory cleanup | PASS |
+
+The regenerated harness report confirms:
+- Total fixtures: 3
+- Passed: 3
+- Failed: 0
+- Actual eBPF event capture: NOT_CONNECTED
+
+Local user profile paths are redacted in the generated JSON report.
+
+This revalidation confirms Python-level file operations only. Actual eBPF file event capture remains pending.

@@ -65,3 +65,26 @@ The `psutil` package (version 7.2.2) was installed locally to run controller tes
 Day 8's controlled localhost network fixture and available integration tests passed. Actual eBPF network event detection remains pending until the eBPF and userspace event pipeline is integrated and verified in a compatible Linux environment.
 
 No claim of actual eBPF event capture is made by this evidence.
+
+## Final Revalidation – 24 December 2026
+
+The Day 8 network fixture and integration workflow were revalidated.
+
+| Test | Latest Result |
+|---|---|
+| Controller unit tests | PASS – 5/5 |
+| Complete pytest suite | PASS – 7/7 |
+| Integration harness | PASS – 3/3 |
+| Process fixture | PASS |
+| Localhost network fixture | PASS |
+| File-write fixture | PASS |
+
+The regenerated harness report confirms:
+- Total fixtures: 3
+- Passed: 3
+- Failed: 0
+- Actual eBPF event capture: NOT_CONNECTED
+
+Local user profile paths are redacted in the generated JSON report.
+
+This revalidation confirms fixture execution only. Actual eBPF network event capture remains pending.
