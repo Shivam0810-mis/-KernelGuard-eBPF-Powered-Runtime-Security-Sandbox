@@ -1,10 +1,17 @@
 #include <uapi/linux/ptrace.h>
 #include "event.h"
 
+BPF_HASH(target_pid, u32, u8, 1024);
+
 BPF_PERF_OUTPUT(connect_events);
 
 int trace_tcp_connect(struct pt_regs *ctx, void *sk)
 {
+    u32 current_pid = bpf_get_current_pid_tgid() >> 32;
+    u8 *allowed = target_pid.lookup(&current_pid);
+    if (!allowed)
+        return 0;
+
     struct kg_connect_event e = {};
 
     u16 family = 0;

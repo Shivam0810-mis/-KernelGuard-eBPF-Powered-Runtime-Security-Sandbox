@@ -51,16 +51,35 @@ def handle(cpu, data, size):
 
 b["events"].open_perf_buffer(handle)
 
-proc = subprocess.Popen(["/bin/true"])
-proc.wait()
+# Child waits until parent adds its PID to the BPF map.
+read_fd, write_fd = os.pipe()
+pid = os.fork()
+
+if pid == 0:
+    os.close(write_fd)
+    try:
+        os.read(read_fd, 1)
+    finally:
+        os.close(read_fd)
+    os.execv("/bin/true", ["/bin/true"])
+
+os.close(read_fd)
+try:
+    target_pid = b["target_pid"]
+    target_pid[ct.c_uint(pid)] = ct.c_ubyte(1)
+    os.write(write_fd, b"1")
+finally:
+    os.close(write_fd)
+
+os.waitpid(pid, 0)
 
 deadline = time.time() + 2
 while time.time() < deadline:
     b.perf_buffer_poll(timeout=100)
 
-match = [e for e in seen if e.hdr.pid == proc.pid]
+match = [e for e in seen if e.hdr.pid == pid]
 if not match:
-    print(f"[FAIL] no event for pid {proc.pid}; saw {len(seen)} other events")
+    print(f"[FAIL] no event for pid {pid}; saw {len(seen)} other events")
     sys.exit(1)
 
 e = match[0]
