@@ -39,6 +39,9 @@ except Exception as exc:
     print(f"[FAIL] could not load: {exc}")
     sys.exit(1)
 
+target_pid = b["target_pid"]
+target_pid[ct.c_uint(os.getpid())] = ct.c_ubyte(1)
+
 seen = []
 
 

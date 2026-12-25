@@ -1,10 +1,17 @@
 #include <linux/sched.h>
 #include "event.h"
 
+BPF_HASH(target_pid, u32, u8, 1024);
+
 BPF_PERF_OUTPUT(events);
 
 TRACEPOINT_PROBE(syscalls, sys_enter_execve)
 {
+    u32 current_pid = bpf_get_current_pid_tgid() >> 32;
+    u8 *allowed = target_pid.lookup(&current_pid);
+    if (!allowed)
+        return 0;
+
     struct kg_exec_event e = {};
     struct task_struct *task = (struct task_struct *)bpf_get_current_task();
 
