@@ -29,4 +29,9 @@ struct kg_connect_event {
     unsigned int daddr;
 };
 
+struct kg_file_write_event {
+    struct kg_event_header hdr;
+    unsigned long long count;
+};
+
 #endif
