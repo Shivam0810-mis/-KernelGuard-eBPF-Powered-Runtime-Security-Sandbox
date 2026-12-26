@@ -29,3 +29,19 @@ Kernel config (`/boot/config-$(uname -r)`):
 sudo apt install -y build-essential clang llvm git python3-pip \
   bpfcc-tools python3-bpfcc libbpfcc-dev linux-headers-$(uname -r)
 ```
+## Cgroup-based Event Scoping
+
+KernelGuard supports optional cgroup v2 event filtering.
+
+- The BPF programs use `bpf_get_current_cgroup_id()` to identify the
+  current process cgroup.
+- The userspace verifier obtains the cgroup v2 directory inode and
+  configures the target cgroup allowlist.
+- PID filtering remains mandatory.
+- When cgroup filtering is enabled, both PID and cgroup allowlists
+  must match for an event to be reported.
+- If the helper is unavailable, the programs compile with
+  `KG_CGROUP_SUPPORTED=0` and retain PID-only filtering.
+
+Cgroup filtering was tested on the development VM using kernel
+7.0.0-48-generic and cgroup v2.
