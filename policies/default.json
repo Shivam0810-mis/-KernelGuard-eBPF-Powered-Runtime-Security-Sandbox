@@ -1,4 +1,3 @@
-
 {
     "target": {
         "pid": null
@@ -11,7 +10,9 @@
     },
     "file": {
         "default_action": "deny",
-        "allowlist": []
+        "allowlist": [
+            "sample.txt"
+        ]
     },
     "logging": {
         "level": "INFO",

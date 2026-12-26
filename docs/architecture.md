@@ -1,3 +1,4 @@
+﻿
 # KernelGuard – System Architecture
 
 ## 1. Project Overview
