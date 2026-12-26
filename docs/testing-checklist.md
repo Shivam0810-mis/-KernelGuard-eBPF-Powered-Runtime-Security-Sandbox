@@ -130,3 +130,27 @@ Verified results on 17 December 2026:
 | Actual eBPF event capture | Not connected |
 
 **Verification limitation:** The automated harness validates fixture execution only. It does not capture or verify actual eBPF kernel events. Actual event capture remains pending until the eBPF and Python controller pipeline is integrated and tested in a supported Linux environment.
+
+
+## 11. Day 8 - eBPF PID and Cgroup Filtering
+
+Verified on Ubuntu 26.04.1 LTS with kernel 7.0.0-48-generic,
+BCC 0.35.0 and cgroup v2.
+
+| Verification | Result |
+|---|---|
+| TCP connect with matching PID and cgroup | Passed |
+| TCP connect with mismatched cgroup | Passed - event rejected |
+| Exec event capture with configured cgroup | Passed |
+| File-write event capture with configured cgroup | Passed |
+| Python verification script syntax | Passed |
+
+The TCP negative test used an intentionally incorrect cgroup ID.
+No matching event was captured, confirming cgroup-based rejection.
+
+The unsupported-helper PID-only fallback is implemented but
+has not yet been tested on a kernel without helper support.
+
+These results verify the individual eBPF hooks and their
+verification scripts; they do not establish completion of the
+full controller-to-policy integration pipeline.

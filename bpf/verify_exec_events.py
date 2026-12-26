@@ -36,11 +36,55 @@ def cstr(raw):
     return bytes(raw).split(b"\0", 1)[0].decode(errors="replace")
 
 
+
+def current_cgroup_id():
+    with open("/proc/self/cgroup") as f:
+        for line in f:
+            hierarchy, controllers, path = line.strip().split(":", 2)
+            if hierarchy == "0" and controllers == "":
+                cgroup_path = os.path.join("/sys/fs/cgroup", path.lstrip("/"))
+                return os.stat(cgroup_path).st_ino
+    raise RuntimeError("Could not find unified cgroup v2 path")
+
+
+def cgroup_helper_supported():
+    probe = r"""
+#include <uapi/linux/ptrace.h>
+int check_cgroup_helper(void *ctx)
+{
+    u64 id = bpf_get_current_cgroup_id();
+    return id == 0;
+}
+"""
+    try:
+        probe_bpf = BPF(text=probe)
+        return True
+    except Exception as exc:
+        print("[WARN] cgroup helper unavailable; using PID-only fallback")
+        print(exc)
+        return False
+
+
+CGROUP_SUPPORTED = cgroup_helper_supported()
+
+
+def configure_cgroup_filter(bpf):
+    if not CGROUP_SUPPORTED:
+        print("[INFO] cgroup filtering disabled; PID-only mode")
+        return
+
+    cgid = current_cgroup_id()
+    bpf["target_cgroup"][ct.c_ulonglong(cgid)] = ct.c_ubyte(1)
+    bpf["cgroup_filter_enabled"][ct.c_int(0)] = ct.c_uint(1)
+    print(f"[INFO] cgroup filtering enabled; cgroup_id={cgid}")
+
 try:
-    b = BPF(src_file=SRC, cflags=[f"-I{SRC_DIR}"])
+    b = BPF(src_file=SRC, cflags=[f"-I{SRC_DIR}", f"-DKG_CGROUP_SUPPORTED={int(CGROUP_SUPPORTED)}"])
 except Exception as exc:
     print(f"[FAIL] could not load: {exc}")
     sys.exit(1)
+
+configure_cgroup_filter(b)
 
 seen = []
 

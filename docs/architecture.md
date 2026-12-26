@@ -1,5 +1,3 @@
-
-@'
 # KernelGuard – System Architecture
 
 ## 1. Project Overview
@@ -57,6 +55,20 @@ communicates it to user space.
 
 Target PID filtering and optional cgroup-based scoping help
 restrict monitoring to the intended process.
+
+The current eBPF hooks use a PID allowlist. When cgroup filtering
+is supported and enabled, an event is accepted only when both
+the target PID and the current cgroup ID match their allowlists.
+
+For cgroup v2, the userspace verifier obtains the target cgroup
+directory inode and configures the cgroup allowlist. The BPF
+program uses bpf_get_current_cgroup_id() to identify the
+current task's cgroup.
+
+If the helper is unavailable, the program is compiled with
+KG_CGROUP_SUPPORTED=0. In this fallback mode, cgroup filtering
+is disabled and PID-only filtering remains active. This preserves
+basic monitoring on kernels without helper support.
 
 Actual hook availability depends on the Linux kernel and
 its eBPF capabilities.
@@ -148,4 +160,3 @@ reported as successfully implemented.
 Project: KernelGuard
 Domain: Systems Programming and Cybersecurity
 Architecture Owner: Member 3 – Integration and Documentation
-'@ | Set-Content -Encoding utf8 docs/architecture.md
