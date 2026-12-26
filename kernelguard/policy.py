@@ -22,3 +22,24 @@ class PolicyEngine:
             )
 
         raise ValueError("Unsupported event type")
+
+    def evaluate_network_event(self, event):
+        """Evaluate a network event against the allowlist."""
+
+        if event.event_type != "network":
+            raise ValueError("Expected a network event")
+
+        destination = event.details.get("destination")
+
+        if not isinstance(destination, str) or not destination.strip():
+            raise ValueError("Invalid network destination")
+
+        network_policy = self.get_network_policy()
+
+        allowlist = network_policy.get("allowlist", [])
+        default_action = network_policy.get("default_action", "deny")
+
+        if destination in allowlist:
+            return "allow"
+
+        return default_action
