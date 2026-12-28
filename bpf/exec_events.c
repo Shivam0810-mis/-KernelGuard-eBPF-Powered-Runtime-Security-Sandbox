@@ -9,7 +9,7 @@ BPF_HASH(target_pid, u32, u8, 1024);
 BPF_HASH(target_cgroup, u64, u8, 1024);
 BPF_ARRAY(cgroup_filter_enabled, u32, 1);
 
-BPF_PERF_OUTPUT(events);
+BPF_RINGBUF_OUTPUT(events, 1);
 
 TRACEPOINT_PROBE(syscalls, sys_enter_execve)
 {
@@ -42,6 +42,6 @@ TRACEPOINT_PROBE(syscalls, sys_enter_execve)
     bpf_get_current_comm(&e.hdr.comm, sizeof(e.hdr.comm));
     bpf_probe_read_user_str(&e.filename, sizeof(e.filename), args->filename);
 
-    events.perf_submit(args, &e, sizeof(e));
+    events.ringbuf_output(&e, sizeof(e), 0);
     return 0;
 }
