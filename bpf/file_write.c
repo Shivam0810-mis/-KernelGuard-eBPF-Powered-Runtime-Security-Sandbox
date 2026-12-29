@@ -1,4 +1,5 @@
 #include <uapi/linux/ptrace.h>
+#include <linux/sched.h>
 #include "event.h"
 
 #ifndef KG_CGROUP_SUPPORTED
@@ -9,7 +10,7 @@ BPF_HASH(target_pid, u32, u8, 1024);
 BPF_HASH(target_cgroup, u64, u8, 1024);
 BPF_ARRAY(cgroup_filter_enabled, u32, 1);
 
-BPF_PERF_OUTPUT(file_events);
+BPF_RINGBUF_OUTPUT(file_events, 1 << 12);
 
 int trace_vfs_write(struct pt_regs *ctx, void *file, void *buf, unsigned long count)
 {
@@ -35,11 +36,18 @@ int trace_vfs_write(struct pt_regs *ctx, void *file, void *buf, unsigned long co
 
     e.hdr.ts_ns = bpf_ktime_get_ns();
     e.hdr.pid = bpf_get_current_pid_tgid() >> 32;
+    struct task_struct *task;
+    struct task_struct *parent;
+
+    task = (struct task_struct *)bpf_get_current_task();
+    parent = task->real_parent;
+
+    e.hdr.ppid = parent->tgid;	
     e.hdr.uid = bpf_get_current_uid_gid() & 0xffffffff;
     e.hdr.event_type = EVENT_FILE_WRITE;
     bpf_get_current_comm(&e.hdr.comm, sizeof(e.hdr.comm));
     e.count = count;
 
-    file_events.perf_submit(ctx, &e, sizeof(e));
+    file_events.ringbuf_output( &e, sizeof(e), 0);
     return 0;
 }
