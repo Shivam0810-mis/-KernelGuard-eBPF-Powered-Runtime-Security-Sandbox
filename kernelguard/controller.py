@@ -1,17 +1,26 @@
 
 import subprocess
 import sys
-
 import psutil
 
+from kernelguard.loader import BPFLoader
+from kernelguard.policy import PolicyEngine
+from kernelguard.alerts import AlertManager
 
 class KernelGuardController:
-    """Manage the target process lifecycle."""
+    """Manage target process lifecycle and BPF monitoring."""
 
-    def __init__(self, target_pid=None):
+    def __init__(self, target_pid=None, event_handler=None):
         self.target_pid = target_pid
         self.running = False
         self.process = None
+        self.loader = None
+        self.event_handler = event_handler
+        self.policy_engine = None
+        self.alert_manager = AlertManager()
+    def configure_policy(self, config):
+        """Configure the security policy engine."""
+        self.policy_engine = PolicyEngine(config)
 
     def start(self):
         """Validate and start tracking an existing target process."""
@@ -48,8 +57,69 @@ class KernelGuardController:
 
         return psutil.pid_exists(self.target_pid)
 
+    def start_monitoring(self):
+        """Start BPF monitoring for the target process."""
+        if self.target_pid is None:
+            raise ValueError("Target PID is required")
+
+        if self.loader is not None:
+            raise RuntimeError("Monitoring is already initialized")
+
+        self.loader = BPFLoader(
+            target_pid=self.target_pid,
+            event_handler=self.handle_event,
+        )
+
+        try:
+            self.loader.start()
+        except Exception:
+            self.loader = None
+            raise
+
+        return True
+
+    def handle_event(self, event):
+        """Evaluate an event and generate a security alert."""
+
+        if self.policy_engine is None:
+            raise RuntimeError("Policy engine is not configured")
+
+        if event.event_type == "network":
+            action = self.policy_engine.evaluate_network_event(event)
+
+        elif event.event_type == "file":
+            if not event.details.get("path"):
+                self.alert_manager.report(event, "deny")
+                return "unavailable"
+
+            action = self.policy_engine.evaluate_file_event(event)
+
+        else:
+            return "ignored"
+
+        self.alert_manager.report(event, action)
+
+        return action
+
+    def poll_events(self, timeout=100):
+        """Poll BPF perf buffers for incoming events."""
+        if self.loader is None:
+            raise RuntimeError("Monitoring has not been started")
+
+        self.loader.poll(timeout=timeout)
+
+    def stop_monitoring(self):
+        """Stop BPF monitoring and release resources."""
+        if self.loader is not None:
+            self.loader.stop()
+            self.loader = None
+
+        return True
+
     def stop(self):
-        """Stop only a process launched by this controller."""
+        """Stop monitoring and any process launched by this controller."""
+        self.stop_monitoring()
+
         if self.process is not None and self.process.poll() is None:
             self.process.terminate()
             self.process.wait(timeout=5)
