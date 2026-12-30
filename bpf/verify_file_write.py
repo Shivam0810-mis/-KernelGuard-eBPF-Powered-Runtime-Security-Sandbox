@@ -112,11 +112,40 @@ target_pid[ct.c_uint(target_pid_value)] = ct.c_ubyte(1)
 
 seen = []
 
+class KgEventHeader(ct.Structure):
+    _fields_ = [
+        ("ts_ns", ct.c_ulonglong),
+        ("pid", ct.c_uint),
+        ("ppid", ct.c_uint),
+        ("uid", ct.c_uint),
+        ("event_type", ct.c_uint),
+        ("comm", ct.c_char * 16),
+    ]
 
-def handle(cpu, data, size):
-    event = ct.cast(data, ct.POINTER(FileWriteEvent)).contents
-    seen.append(FileWriteEvent.from_buffer_copy(event))
+class EventStruct(ct.Structure):
+    _fields_ = [
+        ("hdr", KgEventHeader),
+        ("count", ct.c_ulonglong),
+    ]
 
+def handle(ctx, data, size):
+    if size < ct.sizeof(EventStruct):
+        print(f"Invalid event size: {size}")
+        return
+
+    event = ct.cast(data, ct.POINTER(EventStruct)).contents
+
+
+    seen.append(EventStruct.from_buffer_copy(
+        ct.string_at(data, size)
+    ))
+    
+    print(
+    f"PID={event.hdr.pid} "
+    f"PPID={event.hdr.ppid} "
+    f"COMM={event.hdr.comm.decode(errors='replace')} "
+    f"COUNT={event.count}"
+)
 
 # Attach the file-write kprobe and register the Perf Buffer callback.
 b.attach_kprobe(
@@ -124,7 +153,8 @@ b.attach_kprobe(
     fn_name="trace_vfs_write",
 )
 
-b["file_events"].open_perf_buffer(handle)
+b.attach_kprobe(event="vfs_write", fn_name="trace_vfs_write")
+b["file_events"].open_ring_buffer(handle)
 
 with tempfile.NamedTemporaryFile() as f:
     f.write(b"kernelguard-test\n")
@@ -135,7 +165,7 @@ with tempfile.NamedTemporaryFile() as f:
 deadline = time.time() + 2
 
 while time.time() < deadline:
-    b.perf_buffer_poll(timeout=100)
+    b.ring_buffer_poll(timeout=100)
 
 
 match = [

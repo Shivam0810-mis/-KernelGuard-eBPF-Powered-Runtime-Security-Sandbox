@@ -114,12 +114,11 @@ configure_cgroup_filter(b)
 seen = []
 
 
-def handle(cpu, data, size):
-    event = ct.cast(data, ct.POINTER(ExecEvent)).contents
-    seen.append(ExecEvent.from_buffer_copy(event))
+def handle(ctx, data, size):
+    seen.append(ct.cast(data, ct.POINTER(ExecEvent)).contents)
 
 
-b["events"].open_perf_buffer(handle)
+b["events"].open_ring_buffer(handle)
 
 # Child waits until its PID is registered in the BPF map.
 read_fd, write_fd = os.pipe()
@@ -153,7 +152,7 @@ os.waitpid(pid, 0)
 deadline = time.time() + 2
 
 while time.time() < deadline:
-    b.perf_buffer_poll(timeout=100)
+    b.ring_buffer_poll(timeout=100)
 
 
 match = [event for event in seen if event.hdr.pid == pid]
