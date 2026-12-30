@@ -91,3 +91,92 @@ def test_ignore_incomplete_process_event():
 
     assert received == []
 
+
+class FakeTable:
+    def __init__(self):
+        self.ring_callback = None
+        self.perf_callback = None
+        self.pid_writes = []
+
+    def __setitem__(self, key, value):
+        self.pid_writes.append((key.value, value.value))
+
+    def open_ring_buffer(self, callback):
+        self.ring_callback = callback
+
+    def open_perf_buffer(self, callback):
+        self.perf_callback = callback
+class FakeBPF:
+    def __init__(self):
+        self.tables = {}
+        self.poll_calls = []
+        self.attached_kprobes = []
+
+    def __getitem__(self, name):
+        return self.tables.setdefault(name, FakeTable())
+
+    def attach_kprobe(self, event, fn_name):
+        self.attached_kprobes.append((event, fn_name))
+
+    def ring_buffer_poll(self, timeout=100):
+        self.poll_calls.append(("ring", timeout))
+
+    def perf_buffer_poll(self, timeout=100):
+        self.poll_calls.append(("perf", timeout))
+
+    def cleanup(self):
+        pass
+
+def test_start_registers_correct_buffer_types(monkeypatch):
+    loader = BPFLoader(1234, lambda event: None)
+
+    exec_bpf = FakeBPF()
+    network_bpf = FakeBPF()
+    file_bpf = FakeBPF()
+
+    fake_programs = {
+        "exec_events.c": exec_bpf,
+        "tcp_connect.c": network_bpf,
+        "file_write.c": file_bpf,
+    }
+
+    monkeypatch.setattr(
+        loader,
+        "_load_bpf",
+        lambda source: fake_programs[source],
+    )
+
+    loader.start()
+
+    # All three programs must use Perf Buffers.
+    assert exec_bpf.tables["events"].perf_callback is not None
+    assert exec_bpf.tables["events"].ring_callback is None
+
+    assert network_bpf.tables["connect_events"].perf_callback is not None
+    assert network_bpf.tables["connect_events"].ring_callback is None
+
+    assert file_bpf.tables["file_events"].perf_callback is not None
+    assert file_bpf.tables["file_events"].ring_callback is None
+
+    loader.stop()
+
+def test_poll_uses_correct_polling_methods(monkeypatch):
+    loader = BPFLoader(1234, lambda event: None)
+
+    exec_bpf = FakeBPF()
+    network_bpf = FakeBPF()
+    file_bpf = FakeBPF()
+
+    loader.bpf_programs = {
+        "process": exec_bpf,
+        "network": network_bpf,
+        "file": file_bpf,
+    }
+
+    loader.running = True
+    loader.poll(timeout=50)
+
+    # All three programs must use perf_buffer_poll.
+    assert exec_bpf.poll_calls == [("perf", 50)]
+    assert network_bpf.poll_calls == [("perf", 50)]
+    assert file_bpf.poll_calls == [("perf", 50)]

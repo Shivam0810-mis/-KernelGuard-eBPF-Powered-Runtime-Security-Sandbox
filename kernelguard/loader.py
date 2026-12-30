@@ -1,5 +1,6 @@
 
 import ctypes as ct
+import os
 import socket
 from pathlib import Path
 
@@ -70,10 +71,33 @@ class BPFLoader:
 
         self.target_pid = target_pid
         self.event_handler = event_handler
+
+        # PID namespace identifiers are resolved when BPF programs load.
+        self.pid_namespace_device = None
+        self.pid_namespace_inode = None
+
         self.bpf_programs = {}
         self.running = False
 
         self.bpf_dir = Path(__file__).resolve().parent.parent / "bpf"
+
+    def _get_pid_namespace(self):
+        """Resolve the PID namespace of the target process."""
+
+        if self.pid_namespace_device is not None:
+            return
+
+        target_ns_path = f"/proc/{self.target_pid}/ns/pid"
+
+        try:
+            namespace = os.stat(target_ns_path)
+        except OSError as exc:
+            raise RuntimeError(
+                f"Cannot inspect target PID namespace: {target_ns_path}"
+            ) from exc
+
+        self.pid_namespace_device = namespace.st_dev
+        self.pid_namespace_inode = namespace.st_ino
 
     def _load_bpf(self, source_name):
         try:
@@ -90,11 +114,15 @@ class BPFLoader:
                 f"BPF source file not found: {source_path}"
             )
 
+        self._get_pid_namespace()
+
         return BPF(
             src_file=str(source_path),
             cflags=[
                 f"-I{self.bpf_dir}",
                 "-DKG_CGROUP_SUPPORTED=0",
+                f"-DKG_PIDNS_DEV={self.pid_namespace_device}",
+                f"-DKG_PIDNS_INO={self.pid_namespace_inode}",
             ],
         )
 
@@ -135,7 +163,6 @@ class BPFLoader:
         event = ConnectEvent.from_buffer_copy(raw)
         header = event.hdr
 
-        # Match Member 1's verification script.
         destination = ".".join(
             str((event.daddr >> (8 * i)) & 0xff)
             for i in range(4)
@@ -168,7 +195,6 @@ class BPFLoader:
         event = FileWriteEvent.from_buffer_copy(raw)
         header = event.hdr
 
-        # The current C structure does not contain a file path.
         normalized = create_event(
             "file",
             header.pid,
@@ -188,34 +214,44 @@ class BPFLoader:
             raise RuntimeError("BPF loader is already running")
 
         try:
-            # Load process execution program.
+            # Process execution monitoring.
             exec_bpf = self._load_bpf("exec_events.c")
             self._configure_pid(exec_bpf)
-            exec_bpf["events"].open_perf_buffer(self._handle_exec)
+
+            exec_bpf["events"].open_perf_buffer(
+                self._handle_exec
+            )
+
             self.bpf_programs["process"] = exec_bpf
 
-            # Load network program.
+            # Network connection monitoring.
             network_bpf = self._load_bpf("tcp_connect.c")
             self._configure_pid(network_bpf)
+
             network_bpf.attach_kprobe(
                 event="tcp_v4_connect",
                 fn_name="trace_tcp_connect",
             )
+
             network_bpf["connect_events"].open_perf_buffer(
                 self._handle_connect
             )
+
             self.bpf_programs["network"] = network_bpf
 
-            # Load file-write program.
+            # File-write monitoring.
             file_bpf = self._load_bpf("file_write.c")
             self._configure_pid(file_bpf)
+
             file_bpf.attach_kprobe(
                 event="vfs_write",
                 fn_name="trace_vfs_write",
             )
+
             file_bpf["file_events"].open_perf_buffer(
                 self._handle_file_write
             )
+
             self.bpf_programs["file"] = file_bpf
 
             self.running = True
@@ -228,6 +264,7 @@ class BPFLoader:
         if not self.running:
             raise RuntimeError("BPF loader is not running")
 
+        # All three C programs use BPF_PERF_OUTPUT.
         for bpf in self.bpf_programs.values():
             bpf.perf_buffer_poll(timeout=timeout)
 
@@ -237,7 +274,7 @@ class BPFLoader:
         for bpf in self.bpf_programs.values():
             try:
                 bpf.cleanup()
-            except (AttributeError, Exception):
+            except Exception:
                 pass
 
         self.bpf_programs.clear()
