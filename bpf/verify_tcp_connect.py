@@ -89,17 +89,22 @@ except Exception as exc:
 configure_cgroup_filter(b)
 
 target_pid = b["target_pid"]
-target_pid[ct.c_uint(os.getpid())] = ct.c_ubyte(1)
+target_pid_value = os.getpid() + 1 if os.getenv("KG_TEST_WRONG_PID") == "1" else os.getpid()
+target_pid[ct.c_uint(target_pid_value)] = ct.c_ubyte(1)
+
+if os.getenv("KG_TEST_WRONG_PID") == "1":
+    print(f"[TEST] Using intentionally wrong PID: {target_pid_value}")
 
 seen = []
 
 
-def handle(cpu, data, size):
-    seen.append(ct.cast(data, ct.POINTER(ConnectEvent)).contents)
+def handle(ctx, data, size):
+    event = ConnectEvent.from_buffer_copy(ct.string_at(data, size))
+    seen.append(event)
 
 
 b.attach_kprobe(event="tcp_v4_connect", fn_name="trace_tcp_connect")
-b["connect_events"].open_perf_buffer(handle)
+b["connect_events"].open_ring_buffer(handle)
 
 s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
 try:
@@ -111,9 +116,17 @@ finally:
 
 deadline = time.time() + 2
 while time.time() < deadline:
-    b.perf_buffer_poll(timeout=100)
+    b.ring_buffer_poll(timeout=100)
 
 match = [e for e in seen if e.hdr.pid == os.getpid()]
+
+if os.getenv("KG_TEST_WRONG_PID") == "1":
+    if match:
+        print("[FAIL] event captured despite wrong PID")
+        sys.exit(1)
+
+    print("[ OK ] event correctly rejected for wrong PID")
+    sys.exit(0)
 
 if os.getenv("KG_TEST_WRONG_CGROUP") == "1":
     if match:
