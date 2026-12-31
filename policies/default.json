@@ -11,7 +11,8 @@
     "file": {
         "default_action": "deny",
         "allowlist": [
-            "sample.txt"
+            "sample.txt",
+            "logs.txt"
         ]
     },
     "logging": {
