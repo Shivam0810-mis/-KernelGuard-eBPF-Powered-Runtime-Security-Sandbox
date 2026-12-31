@@ -5,6 +5,7 @@ import os
 import socket
 import sys
 import time
+import struct
 
 from bcc import BPF
 
@@ -30,8 +31,16 @@ class ConnectEvent(ct.Structure):
         ("family", ct.c_uint),
         ("dport", ct.c_uint),
         ("daddr", ct.c_uint),
+        ("policy", ct.c_uint),
     ]
 
+
+class NetworkPolicyKey(ct.Structure):
+    _fields_ = [
+        ("family", ct.c_ushort),
+        ("dport", ct.c_ushort),
+        ("daddr", ct.c_uint),
+    ]
 
 
 def current_cgroup_id():
@@ -87,6 +96,17 @@ except Exception as exc:
     sys.exit(1)
 
 configure_cgroup_filter(b)
+
+policy_map = b["network_policy"]
+
+policy_key = NetworkPolicyKey(
+    socket.AF_INET,
+    socket.htons(9),
+    struct.unpack("=I", socket.inet_aton("127.0.0.1"))[0],
+)
+
+policy_map[policy_key] = ct.c_uint(2)
+print("[TEST] Inserted DENY policy for 127.0.0.1:9")
 
 target_pid = b["target_pid"]
 target_pid_value = os.getpid() + 1 if os.getenv("KG_TEST_WRONG_PID") == "1" else os.getpid()
@@ -144,5 +164,5 @@ e = match[0]
 h = e.hdr
 ip = ".".join(str((e.daddr >> (8 * i)) & 0xff) for i in range(4))
 print(f"[ OK ] pid={h.pid} type={h.event_type} family={e.family} "
-      f"dst={ip}:{socket.ntohs(e.dport)}")
+      f"dst={ip}:{socket.ntohs(e.dport)} policy={e.policy}")
 sys.exit(0)
