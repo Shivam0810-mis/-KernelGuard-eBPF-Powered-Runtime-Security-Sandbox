@@ -8,6 +8,15 @@
 #define COMM_LEN  16
 #define PATH_LEN  256
 
+#define KG_POLICY_ALLOW 1
+#define KG_POLICY_DENY  2
+
+struct kg_network_policy_key {
+    unsigned short family;
+    unsigned short dport;
+    unsigned int daddr;
+};
+
 struct kg_event_header {
     unsigned long long ts_ns;
     unsigned int pid;
@@ -27,6 +36,7 @@ struct kg_connect_event {
     unsigned int family;
     unsigned int dport;
     unsigned int daddr;
+    unsigned int policy;
 };
 
 struct kg_file_write_event {
