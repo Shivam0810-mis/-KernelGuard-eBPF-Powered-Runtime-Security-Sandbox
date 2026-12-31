@@ -35,11 +35,30 @@ class PolicyEngine:
             raise ValueError("Invalid network destination")
 
         network_policy = self.get_network_policy()
-
         allowlist = network_policy.get("allowlist", [])
         default_action = network_policy.get("default_action", "deny")
 
         if destination in allowlist:
+            return "allow"
+
+        return default_action
+
+    def evaluate_file_event(self, event):
+        """Evaluate a file event against the allowlist."""
+
+        if event.event_type != "file":
+            raise ValueError("Expected a file event")
+
+        path = event.details.get("path")
+
+        if not isinstance(path, str) or not path.strip():
+            raise ValueError("Invalid file path")
+
+        file_policy = self.get_file_policy()
+        allowlist = file_policy.get("allowlist", [])
+        default_action = file_policy.get("default_action", "deny")
+
+        if path in allowlist:
             return "allow"
 
         return default_action
