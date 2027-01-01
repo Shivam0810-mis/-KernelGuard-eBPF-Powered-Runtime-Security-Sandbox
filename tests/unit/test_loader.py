@@ -1,5 +1,6 @@
 
 import ctypes as ct
+import socket
 
 from kernelguard.loader import (
     BPFLoader,
@@ -46,7 +47,7 @@ def test_decode_network_event():
     event = ConnectEvent()
     event.hdr = make_header(2)
     event.family = 2
-    event.dport = 9
+    event.dport = socket.htons(9)
     event.daddr = (
         127 | (0 << 8) | (0 << 16) | (1 << 24)
     )
@@ -58,7 +59,7 @@ def test_decode_network_event():
     assert len(received) == 1
     assert received[0].event_type == "network"
     assert received[0].details["destination"] == "127.0.0.1"
-    assert received[0].details["port"] == 2304
+    assert received[0].details["port"] == 9
 
 
 def test_decode_file_write_event():
@@ -107,15 +108,20 @@ class FakeTable:
     def open_perf_buffer(self, callback):
         self.perf_callback = callback
 class FakeBPF:
-    def __init__(self):
+    def __init__(self, fail_attach=False):
         self.tables = {}
         self.poll_calls = []
         self.attached_kprobes = []
+        self.fail_attach = fail_attach
+        self.cleanup_called = False
 
     def __getitem__(self, name):
         return self.tables.setdefault(name, FakeTable())
 
     def attach_kprobe(self, event, fn_name):
+        if self.fail_attach:
+            raise RuntimeError("Simulated kprobe attachment failure")
+
         self.attached_kprobes.append((event, fn_name))
 
     def ring_buffer_poll(self, timeout=100):
@@ -125,7 +131,8 @@ class FakeBPF:
         self.poll_calls.append(("perf", timeout))
 
     def cleanup(self):
-        pass
+        self.cleanup_called = True
+
 
 def test_start_registers_correct_buffer_types(monkeypatch):
     loader = BPFLoader(1234, lambda event: None)
@@ -180,3 +187,33 @@ def test_poll_uses_correct_polling_methods(monkeypatch):
     assert exec_bpf.poll_calls == [("perf", 50)]
     assert network_bpf.poll_calls == [("perf", 50)]
     assert file_bpf.poll_calls == [("perf", 50)]
+
+def test_start_cleans_up_all_loaded_programs_on_failure(monkeypatch):
+    loader = BPFLoader(1234, lambda event: None)
+
+    exec_bpf = FakeBPF()
+    network_bpf = FakeBPF(fail_attach=True)
+
+    fake_programs = {
+        "exec_events.c": exec_bpf,
+        "tcp_connect.c": network_bpf,
+    }
+
+    monkeypatch.setattr(
+        loader,
+        "_load_bpf",
+        lambda source: fake_programs[source],
+    )
+
+    import pytest
+
+    with pytest.raises(
+        RuntimeError,
+        match="Simulated kprobe attachment failure",
+    ):
+        loader.start()
+
+    assert exec_bpf.cleanup_called is True
+    assert network_bpf.cleanup_called is True
+    assert loader.bpf_programs == {}
+    assert loader.running is False

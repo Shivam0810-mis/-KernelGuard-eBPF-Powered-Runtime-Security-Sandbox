@@ -209,6 +209,7 @@ class BPFLoader:
 
         self.event_handler(normalized)
 
+
     def start(self):
         if self.running:
             raise RuntimeError("BPF loader is already running")
@@ -216,16 +217,16 @@ class BPFLoader:
         try:
             # Process execution monitoring.
             exec_bpf = self._load_bpf("exec_events.c")
+            self.bpf_programs["process"] = exec_bpf
             self._configure_pid(exec_bpf)
 
             exec_bpf["events"].open_perf_buffer(
                 self._handle_exec
             )
 
-            self.bpf_programs["process"] = exec_bpf
-
             # Network connection monitoring.
             network_bpf = self._load_bpf("tcp_connect.c")
+            self.bpf_programs["network"] = network_bpf
             self._configure_pid(network_bpf)
 
             network_bpf.attach_kprobe(
@@ -237,10 +238,9 @@ class BPFLoader:
                 self._handle_connect
             )
 
-            self.bpf_programs["network"] = network_bpf
-
             # File-write monitoring.
             file_bpf = self._load_bpf("file_write.c")
+            self.bpf_programs["file"] = file_bpf
             self._configure_pid(file_bpf)
 
             file_bpf.attach_kprobe(
@@ -252,13 +252,12 @@ class BPFLoader:
                 self._handle_file_write
             )
 
-            self.bpf_programs["file"] = file_bpf
-
             self.running = True
 
         except Exception:
             self.stop()
             raise
+
 
     def poll(self, timeout=100):
         if not self.running:

@@ -1,4 +1,3 @@
-
 #include <uapi/linux/ptrace.h>
 #include <linux/sched.h>
 #include "event.h"
@@ -21,9 +20,6 @@ struct kg_pidns_info
     u32 tgid;
 };
 
-/*
- * Get current process TGID in target PID namespace.
- */
 static inline int get_target_namespace_pid(u32 *pid)
 {
     struct kg_pidns_info info = {};
@@ -38,7 +34,6 @@ static inline int get_target_namespace_pid(u32 *pid)
         return ret;
 
     *pid = info.tgid;
-
     return 0;
 }
 
@@ -46,7 +41,7 @@ BPF_HASH(target_pid, u32, u8, 1024);
 BPF_HASH(target_cgroup, u64, u8, 1024);
 BPF_ARRAY(cgroup_filter_enabled, u32, 1);
 
-BPF_RINGBUF_OUTPUT(file_events, 1 << 12);
+BPF_PERF_OUTPUT(file_events);
 
 int trace_vfs_write(
     struct pt_regs *ctx,
@@ -54,19 +49,12 @@ int trace_vfs_write(
     void *buf,
     unsigned long count)
 {
-    /*
-     * Obtain namespace-visible PID.
-     */
     u32 current_pid = 0;
 
     if (get_target_namespace_pid(&current_pid) != 0)
         return 0;
 
-    /*
-     * Apply target PID filtering.
-     */
     u8 *allowed = target_pid.lookup(&current_pid);
-
     if (!allowed)
         return 0;
 
@@ -77,9 +65,7 @@ int trace_vfs_write(
     if (filter_enabled && *filter_enabled)
     {
         u64 current_cgroup_id = bpf_get_current_cgroup_id();
-
-        u8 *cgroup_allowed =
-            target_cgroup.lookup(&current_cgroup_id);
+        u8 *cgroup_allowed = target_cgroup.lookup(&current_cgroup_id);
 
         if (!cgroup_allowed)
             return 0;
@@ -87,25 +73,19 @@ int trace_vfs_write(
 #endif
 
     struct kg_file_write_event e = {};
+    struct task_struct *task =
+        (struct task_struct *)bpf_get_current_task();
 
     e.hdr.ts_ns = bpf_ktime_get_ns();
-    e.hdr.pid = bpf_get_current_pid_tgid() >> 32;
-    struct task_struct *task;
-    struct task_struct *parent;
-
-    task = (struct task_struct *)bpf_get_current_task();
-    parent = task->real_parent;
-
-    e.hdr.ppid = parent->tgid;	
+    e.hdr.pid = current_pid;
+    e.hdr.ppid = task->real_parent->tgid;
     e.hdr.uid = bpf_get_current_uid_gid() & 0xffffffff;
     e.hdr.event_type = EVENT_FILE_WRITE;
 
-    bpf_get_current_comm(
-        &e.hdr.comm,
-        sizeof(e.hdr.comm));
+    bpf_get_current_comm(&e.hdr.comm, sizeof(e.hdr.comm));
 
     e.count = count;
 
-    file_events.ringbuf_output( &e, sizeof(e), 0);
+    file_events.perf_submit(ctx, &e, sizeof(e));
     return 0;
 }
