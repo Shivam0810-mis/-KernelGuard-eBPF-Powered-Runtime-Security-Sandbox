@@ -101,6 +101,16 @@ TRACEPOINT_PROBE(syscalls, sys_enter_execve)
     e.hdr.uid = bpf_get_current_uid_gid() & 0xffffffff;
     e.hdr.event_type = EVENT_EXEC;
 
+    /* Capture process command name */
+    bpf_get_current_comm(&e.hdr.comm, sizeof(e.hdr.comm));
+
+    /* Capture execve filename from userspace */
+    bpf_probe_read_user_str(
+        e.filename,
+        sizeof(e.filename),
+        (const char *)args->filename
+);
+
     events.ringbuf_output(&e, sizeof(e), 0);
     return 0;
 }

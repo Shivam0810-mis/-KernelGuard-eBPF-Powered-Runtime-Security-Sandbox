@@ -89,7 +89,7 @@ int trace_vfs_write(
     struct kg_file_write_event e = {};
 
     e.hdr.ts_ns = bpf_ktime_get_ns();
-    e.hdr.pid = bpf_get_current_pid_tgid() >> 32;
+    e.hdr.pid = current_pid;
     struct task_struct *task;
     struct task_struct *parent;
 
