@@ -2,6 +2,8 @@
 import ctypes as ct
 import socket
 
+import pytest
+
 from kernelguard.loader import (
     BPFLoader,
     EventHeader,
@@ -107,6 +109,8 @@ class FakeTable:
 
     def open_perf_buffer(self, callback):
         self.perf_callback = callback
+
+
 class FakeBPF:
     def __init__(self, fail_attach=False):
         self.tables = {}
@@ -155,19 +159,20 @@ def test_start_registers_correct_buffer_types(monkeypatch):
 
     loader.start()
 
-    # All three programs must use Perf Buffers.
-    assert exec_bpf.tables["events"].perf_callback is not None
-    assert exec_bpf.tables["events"].ring_callback is None
+    # All three programs must use Ring Buffers.
+    assert exec_bpf.tables["events"].ring_callback is not None
+    assert exec_bpf.tables["events"].perf_callback is None
 
-    assert network_bpf.tables["connect_events"].perf_callback is not None
-    assert network_bpf.tables["connect_events"].ring_callback is None
+    assert network_bpf.tables["connect_events"].ring_callback is not None
+    assert network_bpf.tables["connect_events"].perf_callback is None
 
-    assert file_bpf.tables["file_events"].perf_callback is not None
-    assert file_bpf.tables["file_events"].ring_callback is None
+    assert file_bpf.tables["file_events"].ring_callback is not None
+    assert file_bpf.tables["file_events"].perf_callback is None
 
     loader.stop()
 
-def test_poll_uses_correct_polling_methods(monkeypatch):
+
+def test_poll_uses_correct_polling_methods():
     loader = BPFLoader(1234, lambda event: None)
 
     exec_bpf = FakeBPF()
@@ -183,10 +188,11 @@ def test_poll_uses_correct_polling_methods(monkeypatch):
     loader.running = True
     loader.poll(timeout=50)
 
-    # All three programs must use perf_buffer_poll.
-    assert exec_bpf.poll_calls == [("perf", 50)]
-    assert network_bpf.poll_calls == [("perf", 50)]
-    assert file_bpf.poll_calls == [("perf", 50)]
+    # All three programs must use ring_buffer_poll.
+    assert exec_bpf.poll_calls == [("ring", 50)]
+    assert network_bpf.poll_calls == [("ring", 50)]
+    assert file_bpf.poll_calls == [("ring", 50)]
+
 
 def test_start_cleans_up_all_loaded_programs_on_failure(monkeypatch):
     loader = BPFLoader(1234, lambda event: None)
@@ -204,8 +210,6 @@ def test_start_cleans_up_all_loaded_programs_on_failure(monkeypatch):
         "_load_bpf",
         lambda source: fake_programs[source],
     )
-
-    import pytest
 
     with pytest.raises(
         RuntimeError,

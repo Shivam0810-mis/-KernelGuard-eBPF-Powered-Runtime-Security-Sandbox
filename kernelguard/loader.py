@@ -39,6 +39,7 @@ class ConnectEvent(ct.Structure):
         ("family", ct.c_uint),
         ("dport", ct.c_uint),
         ("daddr", ct.c_uint),
+        ("policy", ct.c_uint),
     ]
 
 
@@ -209,7 +210,6 @@ class BPFLoader:
 
         self.event_handler(normalized)
 
-
     def start(self):
         if self.running:
             raise RuntimeError("BPF loader is already running")
@@ -220,7 +220,7 @@ class BPFLoader:
             self.bpf_programs["process"] = exec_bpf
             self._configure_pid(exec_bpf)
 
-            exec_bpf["events"].open_perf_buffer(
+            exec_bpf["events"].open_ring_buffer(
                 self._handle_exec
             )
 
@@ -234,7 +234,7 @@ class BPFLoader:
                 fn_name="trace_tcp_connect",
             )
 
-            network_bpf["connect_events"].open_perf_buffer(
+            network_bpf["connect_events"].open_ring_buffer(
                 self._handle_connect
             )
 
@@ -248,7 +248,7 @@ class BPFLoader:
                 fn_name="trace_vfs_write",
             )
 
-            file_bpf["file_events"].open_perf_buffer(
+            file_bpf["file_events"].open_ring_buffer(
                 self._handle_file_write
             )
 
@@ -258,14 +258,13 @@ class BPFLoader:
             self.stop()
             raise
 
-
     def poll(self, timeout=100):
         if not self.running:
             raise RuntimeError("BPF loader is not running")
 
-        # All three C programs use BPF_PERF_OUTPUT.
+        # All three C programs use BPF_RINGBUF_OUTPUT.
         for bpf in self.bpf_programs.values():
-            bpf.perf_buffer_poll(timeout=timeout)
+            bpf.ring_buffer_poll(timeout=timeout)
 
     def stop(self):
         self.running = False

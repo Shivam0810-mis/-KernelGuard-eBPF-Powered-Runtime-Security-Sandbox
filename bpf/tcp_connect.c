@@ -44,8 +44,9 @@ static inline int get_target_namespace_pid(u32 *pid)
 BPF_HASH(target_pid, u32, u8, 1024);
 BPF_HASH(target_cgroup, u64, u8, 1024);
 BPF_ARRAY(cgroup_filter_enabled, u32, 1);
+BPF_HASH(network_policy, struct kg_network_policy_key, u32, 1024);
 
-BPF_PERF_OUTPUT(connect_events);
+BPF_RINGBUF_OUTPUT(connect_events, 1 << 12);
 
 int trace_tcp_connect(struct pt_regs *ctx, void *sk)
 {
@@ -135,10 +136,17 @@ int trace_tcp_connect(struct pt_regs *ctx, void *sk)
     e.dport = dport;
     e.daddr = daddr;
 
-    connect_events.perf_submit(
-        ctx,
-        &e,
-        sizeof(e));
+    struct kg_network_policy_key policy_key = {};
+    policy_key.family = family;
+    policy_key.dport = dport;
+    policy_key.daddr = daddr;
+
+    u32 *policy = network_policy.lookup(&policy_key);
+    if (policy)
+        e.policy = *policy;
+
+
+    connect_events.ringbuf_output(&e, sizeof(e), 0);
 
     return 0;
 }

@@ -6,6 +6,7 @@ import os
 import socket
 import sys
 import time
+import struct
 
 from bcc import BPF
 
@@ -31,6 +32,15 @@ class ConnectEvent(ct.Structure):
         ("hdr", EventHeader),
         ("family", ct.c_uint),
         ("dport", ct.c_uint),
+        ("daddr", ct.c_uint),
+        ("policy", ct.c_uint),
+    ]
+
+
+class NetworkPolicyKey(ct.Structure):
+    _fields_ = [
+        ("family", ct.c_ushort),
+        ("dport", ct.c_ushort),
         ("daddr", ct.c_uint),
     ]
 
@@ -113,16 +123,30 @@ except Exception as exc:
 
 configure_cgroup_filter(b)
 
+policy_map = b["network_policy"]
+
+policy_key = NetworkPolicyKey(
+    socket.AF_INET,
+    socket.htons(9),
+    struct.unpack("=I", socket.inet_aton("127.0.0.1"))[0],
+)
+
+policy_map[policy_key] = ct.c_uint(2)
+print("[TEST] Inserted DENY policy for 127.0.0.1:9")
+
 target_pid = b["target_pid"]
+target_pid_value = os.getpid() + 1 if os.getenv("KG_TEST_WRONG_PID") == "1" else os.getpid()
 target_pid[ct.c_uint(target_pid_value)] = ct.c_ubyte(1)
+
+if os.getenv("KG_TEST_WRONG_PID") == "1":
+    print(f"[TEST] Using intentionally wrong PID: {target_pid_value}")
 
 seen = []
 
 
-def handle(cpu, data, size):
-    event = ct.cast(data, ct.POINTER(ConnectEvent)).contents
-    seen.append(ConnectEvent.from_buffer_copy(event))
-
+def handle(ctx, data, size):
+    event = ConnectEvent.from_buffer_copy(ct.string_at(data, size))
+    seen.append(event)
 
 # Attach the TCP connect kprobe and register the Perf Buffer callback.
 b.attach_kprobe(
@@ -130,7 +154,8 @@ b.attach_kprobe(
     fn_name="trace_tcp_connect",
 )
 
-b["connect_events"].open_perf_buffer(handle)
+b.attach_kprobe(event="tcp_v4_connect", fn_name="trace_tcp_connect")
+b["connect_events"].open_ring_buffer(handle)
 
 s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
 
@@ -146,7 +171,7 @@ finally:
 deadline = time.time() + 2
 
 while time.time() < deadline:
-    b.perf_buffer_poll(timeout=100)
+    b.ring_buffer_poll(timeout=100)
 
 
 match = [
@@ -154,6 +179,14 @@ match = [
     for event in seen
     if event.hdr.pid == target_pid_value
 ]
+
+if os.getenv("KG_TEST_WRONG_PID") == "1":
+    if match:
+        print("[FAIL] event captured despite wrong PID")
+        sys.exit(1)
+
+    print("[ OK ] event correctly rejected for wrong PID")
+    sys.exit(0)
 
 if os.getenv("KG_TEST_WRONG_CGROUP") == "1":
     if match:
@@ -171,20 +204,9 @@ if not match:
     )
     sys.exit(1)
 
-
-event = match[0]
-header = event.hdr
-
-ip = ".".join(
-    str((event.daddr >> (8 * i)) & 0xff)
-    for i in range(4)
-)
-
-print(
-    f"[ OK ] pid={header.pid} "
-    f"type={header.event_type} "
-    f"family={event.family} "
-    f"dst={ip}:{socket.ntohs(event.dport)}"
-)
-
+e = match[0]
+h = e.hdr
+ip = ".".join(str((e.daddr >> (8 * i)) & 0xff) for i in range(4))
+print(f"[ OK ] pid={h.pid} type={h.event_type} family={e.family} "
+      f"dst={ip}:{socket.ntohs(e.dport)} policy={e.policy}")
 sys.exit(0)
