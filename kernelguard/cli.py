@@ -21,11 +21,22 @@ def create_parser():
     )
 
     run_parser.add_argument("script", type=Path)
+
     run_parser.add_argument(
         "--config",
         default="policies/default.json"
     )
-    run_parser.add_argument("--pid", type=int)
+
+    run_parser.add_argument(
+        "--pid",
+        type=int
+    )
+
+    run_parser.add_argument(
+        "--block-network",
+        action="store_true",
+        help="Request network enforcement (if supported)"
+    )
 
     return parser
 
@@ -37,6 +48,17 @@ def main():
     if args.command != "run":
         parser.print_help()
         return 0
+
+    # Report requested network mode.
+    if args.block_network:
+        print("[KernelGuard] Network enforcement requested.")
+        print(
+            "[KernelGuard] WARNING: Network enforcement "
+            "is not implemented/verified."
+        )
+        print("[KernelGuard] Running in monitor-only mode.")
+    else:
+        print("[KernelGuard] Running in network monitor-only mode.")
 
     script = args.script
 
@@ -52,7 +74,9 @@ def main():
         config = load_config(args.config)
 
         configured_pid = config["target"].get("pid")
-        target_pid = args.pid if args.pid is not None else configured_pid
+        target_pid = (
+            args.pid if args.pid is not None else configured_pid
+        )
 
         if target_pid is not None and target_pid <= 0:
             raise ValueError("Target PID must be positive")
@@ -78,6 +102,7 @@ def main():
         try:
             while controller.is_target_running():
                 controller.poll_events(timeout=100)
+
         except KeyboardInterrupt:
             print("\n[KernelGuard] Monitoring interrupted")
 
