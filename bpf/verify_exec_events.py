@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Load exec_events.c, execute a harmless command, and verify its event."""
+"""Load exec_events.c and verify a harmless exec event."""
 
 import ctypes as ct
 import os
@@ -41,11 +41,9 @@ def current_cgroup_id():
     with open("/proc/self/cgroup") as f:
         for line in f:
             hierarchy, controllers, path = line.strip().split(":", 2)
-
             if hierarchy == "0" and controllers == "":
                 cgroup_path = os.path.join(
-                    "/sys/fs/cgroup",
-                    path.lstrip("/"),
+                    "/sys/fs/cgroup", path.lstrip("/")
                 )
                 return os.stat(cgroup_path).st_ino
 
@@ -55,16 +53,15 @@ def current_cgroup_id():
 def cgroup_helper_supported():
     probe = r"""
 #include <uapi/linux/ptrace.h>
-
 int check_cgroup_helper(void *ctx)
 {
     u64 id = bpf_get_current_cgroup_id();
     return id == 0;
 }
 """
-
     try:
-        BPF(text=probe)
+        probe_bpf = BPF(text=probe)
+        probe_bpf.cleanup()
         return True
     except Exception as exc:
         print("[WARN] cgroup helper unavailable; using PID-only fallback")
@@ -81,18 +78,12 @@ def configure_cgroup_filter(bpf):
         return
 
     cgid = current_cgroup_id()
-
     bpf["target_cgroup"][ct.c_ulonglong(cgid)] = ct.c_ubyte(1)
     bpf["cgroup_filter_enabled"][ct.c_int(0)] = ct.c_uint(1)
-
     print(f"[INFO] cgroup filtering enabled; cgroup_id={cgid}")
 
 
-# Parent and child belong to the same PID namespace.
 pid_namespace = os.stat("/proc/self/ns/pid")
-
-PIDNS_DEV = pid_namespace.st_dev
-PIDNS_INO = pid_namespace.st_ino
 
 try:
     b = BPF(
@@ -100,14 +91,13 @@ try:
         cflags=[
             f"-I{SRC_DIR}",
             f"-DKG_CGROUP_SUPPORTED={int(CGROUP_SUPPORTED)}",
-            f"-DKG_PIDNS_DEV={PIDNS_DEV}",
-            f"-DKG_PIDNS_INO={PIDNS_INO}",
+            f"-DKG_PIDNS_DEV={pid_namespace.st_dev}",
+            f"-DKG_PIDNS_INO={pid_namespace.st_ino}",
         ],
     )
 except Exception as exc:
     print(f"[FAIL] could not load: {exc}")
     sys.exit(1)
-
 
 configure_cgroup_filter(b)
 
@@ -115,18 +105,23 @@ seen = []
 
 
 def handle(ctx, data, size):
-    seen.append(ct.cast(data, ct.POINTER(ExecEvent)).contents)
+    expected_size = ct.sizeof(ExecEvent)
+
+    if size < expected_size:
+        print(f"[WARN] incomplete exec event: size={size}")
+        return
+
+    raw = ct.string_at(data, expected_size)
+    seen.append(ExecEvent.from_buffer_copy(raw))
 
 
-b["events"].open_ring_buffer(handle)
+b["events"].open_perf_buffer(handle)
 
-# Child waits until its PID is registered in the BPF map.
 read_fd, write_fd = os.pipe()
 pid = os.fork()
 
 if pid == 0:
     os.close(write_fd)
-
     try:
         os.read(read_fd, 1)
     finally:
@@ -134,26 +129,19 @@ if pid == 0:
 
     os.execv("/bin/true", ["/bin/true"])
 
-
 os.close(read_fd)
 
 try:
-    target_pid = b["target_pid"]
-    target_pid[ct.c_uint(pid)] = ct.c_ubyte(1)
-
+    b["target_pid"][ct.c_uint(pid)] = ct.c_ubyte(1)
     os.write(write_fd, b"1")
 finally:
     os.close(write_fd)
 
-
 os.waitpid(pid, 0)
 
-# Poll the Perf Buffer for incoming events.
 deadline = time.time() + 2
-
 while time.time() < deadline:
-    b.ring_buffer_poll(timeout=100)
-
+    b.perf_buffer_poll(timeout=100)
 
 match = [event for event in seen if event.hdr.pid == pid]
 
@@ -162,8 +150,8 @@ if not match:
         f"[FAIL] no event for pid {pid}; "
         f"saw {len(seen)} other events"
     )
+    b.cleanup()
     sys.exit(1)
-
 
 event = match[0]
 header = event.hdr
@@ -177,4 +165,5 @@ print(
     f"file={cstr(event.filename)}"
 )
 
+b.cleanup()
 sys.exit(0)

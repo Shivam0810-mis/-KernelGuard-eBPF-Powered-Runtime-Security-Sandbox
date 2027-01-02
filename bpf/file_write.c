@@ -38,7 +38,6 @@ static inline int get_target_namespace_pid(u32 *pid)
         return ret;
 
     *pid = info.tgid;
-
     return 0;
 }
 
@@ -88,15 +87,15 @@ int trace_vfs_write(
 
     struct kg_file_write_event e = {};
 
-    e.hdr.ts_ns = bpf_ktime_get_ns();
-    e.hdr.pid = current_pid;
     struct task_struct *task;
     struct task_struct *parent;
 
     task = (struct task_struct *)bpf_get_current_task();
     parent = task->real_parent;
 
-    e.hdr.ppid = parent->tgid;	
+    e.hdr.ts_ns = bpf_ktime_get_ns();
+    e.hdr.pid = current_pid;
+    e.hdr.ppid = parent->tgid;
     e.hdr.uid = bpf_get_current_uid_gid() & 0xffffffff;
     e.hdr.event_type = EVENT_FILE_WRITE;
 
@@ -106,6 +105,7 @@ int trace_vfs_write(
 
     e.count = count;
 
-    file_events.ringbuf_output( &e, sizeof(e), 0);
+    file_events.ringbuf_output(&e, sizeof(e), 0);
+
     return 0;
 }

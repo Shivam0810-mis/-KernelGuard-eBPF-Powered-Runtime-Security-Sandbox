@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Load file_write.c, write to a temporary file, and verify the event."""
+"""Load file_write.c and verify a temporary file-write event."""
 
 import ctypes as ct
 import os
@@ -37,11 +37,9 @@ def current_cgroup_id():
     with open("/proc/self/cgroup") as f:
         for line in f:
             hierarchy, controllers, path = line.strip().split(":", 2)
-
             if hierarchy == "0" and controllers == "":
                 cgroup_path = os.path.join(
-                    "/sys/fs/cgroup",
-                    path.lstrip("/"),
+                    "/sys/fs/cgroup", path.lstrip("/")
                 )
                 return os.stat(cgroup_path).st_ino
 
@@ -51,16 +49,15 @@ def current_cgroup_id():
 def cgroup_helper_supported():
     probe = r"""
 #include <uapi/linux/ptrace.h>
-
 int check_cgroup_helper(void *ctx)
 {
     u64 id = bpf_get_current_cgroup_id();
     return id == 0;
 }
 """
-
     try:
-        BPF(text=probe)
+        probe_bpf = BPF(text=probe)
+        probe_bpf.cleanup()
         return True
     except Exception as exc:
         print("[WARN] cgroup helper unavailable; using PID-only fallback")
@@ -77,18 +74,13 @@ def configure_cgroup_filter(bpf):
         return
 
     cgid = current_cgroup_id()
-
     bpf["target_cgroup"][ct.c_ulonglong(cgid)] = ct.c_ubyte(1)
     bpf["cgroup_filter_enabled"][ct.c_int(0)] = ct.c_uint(1)
-
     print(f"[INFO] cgroup filtering enabled; cgroup_id={cgid}")
 
 
 target_pid_value = os.getpid()
 pid_namespace = os.stat(f"/proc/{target_pid_value}/ns/pid")
-
-PIDNS_DEV = pid_namespace.st_dev
-PIDNS_INO = pid_namespace.st_ino
 
 try:
     b = BPF(
@@ -96,77 +88,54 @@ try:
         cflags=[
             f"-I{SRC_DIR}",
             f"-DKG_CGROUP_SUPPORTED={int(CGROUP_SUPPORTED)}",
-            f"-DKG_PIDNS_DEV={PIDNS_DEV}",
-            f"-DKG_PIDNS_INO={PIDNS_INO}",
+            f"-DKG_PIDNS_DEV={pid_namespace.st_dev}",
+            f"-DKG_PIDNS_INO={pid_namespace.st_ino}",
         ],
     )
 except Exception as exc:
     print(f"[FAIL] could not load: {exc}")
     sys.exit(1)
 
-
 configure_cgroup_filter(b)
 
-target_pid = b["target_pid"]
-target_pid[ct.c_uint(target_pid_value)] = ct.c_ubyte(1)
+b["target_pid"][ct.c_uint(target_pid_value)] = ct.c_ubyte(1)
 
 seen = []
 
-class KgEventHeader(ct.Structure):
-    _fields_ = [
-        ("ts_ns", ct.c_ulonglong),
-        ("pid", ct.c_uint),
-        ("ppid", ct.c_uint),
-        ("uid", ct.c_uint),
-        ("event_type", ct.c_uint),
-        ("comm", ct.c_char * 16),
-    ]
-
-class EventStruct(ct.Structure):
-    _fields_ = [
-        ("hdr", KgEventHeader),
-        ("count", ct.c_ulonglong),
-    ]
 
 def handle(ctx, data, size):
-    if size < ct.sizeof(EventStruct):
-        print(f"Invalid event size: {size}")
+    expected_size = ct.sizeof(FileWriteEvent)
+
+    if size < expected_size:
+        print(f"[WARN] incomplete file-write event: size={size}")
         return
 
-    event = ct.cast(data, ct.POINTER(EventStruct)).contents
+    raw = ct.string_at(data, expected_size)
+    event = FileWriteEvent.from_buffer_copy(raw)
+    seen.append(event)
 
-
-    seen.append(EventStruct.from_buffer_copy(
-        ct.string_at(data, size)
-    ))
-    
     print(
-    f"PID={event.hdr.pid} "
-    f"PPID={event.hdr.ppid} "
-    f"COMM={event.hdr.comm.decode(errors='replace')} "
-    f"COUNT={event.count}"
-)
+        f"PID={event.hdr.pid} "
+        f"PPID={event.hdr.ppid} "
+        f"COMM={event.hdr.comm.decode(errors='replace')} "
+        f"COUNT={event.count}"
+    )
 
-# Attach the file-write kprobe and register the Perf Buffer callback.
+
 b.attach_kprobe(
     event="vfs_write",
     fn_name="trace_vfs_write",
 )
 
-b.attach_kprobe(event="vfs_write", fn_name="trace_vfs_write")
-b["file_events"].open_ring_buffer(handle)
+b["file_events"].open_perf_buffer(handle)
 
 with tempfile.NamedTemporaryFile() as f:
     f.write(b"kernelguard-test\n")
     f.flush()
 
-
-# Poll the Perf Buffer for incoming events.
-deadline = time.time() + 2
-
-while time.time() < deadline:
-    b.ring_buffer_poll(timeout=100)
-
+    deadline = time.time() + 2
+    while time.time() < deadline:
+        b.perf_buffer_poll(timeout=100)
 
 match = [
     event
@@ -179,15 +148,16 @@ if not match:
         f"[FAIL] no file-write event for pid {target_pid_value}; "
         f"saw {len(seen)} events"
     )
+    b.cleanup()
     sys.exit(1)
-
-
-event = match[0]
 
 total_bytes = sum(event.count for event in match)
 
-print(f"[ OK ] pid={target_pid_value} "
-      f"events={len(match)} "
-      f"event_counts={[event.count for event in match]} "
-      f"total_bytes={total_bytes}")
+print(
+    f"[ OK ] pid={target_pid_value} "
+    f"events={len(match)} "
+    f"total_bytes={total_bytes}"
+)
+
+b.cleanup()
 sys.exit(0)

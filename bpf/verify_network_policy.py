@@ -78,4 +78,3 @@ finally:
         del policy_map[deny_key]
     except Exception:
         pass
-
